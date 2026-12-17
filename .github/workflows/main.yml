@@ -16,6 +16,7 @@ jobs:
       - name: Check out kernel and BakaSU
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          path: kernel-src
           submodules: recursive
           fetch-depth: 0
           persist-credentials: false
@@ -25,7 +26,8 @@ jobs:
         env:
           LLVM: '1'
         with:
-          kernel-url: ./
+          # The build action deletes its source directory during post-job cleanup.
+          kernel-url: ./kernel-src/
           config: vendor/spes-perf_defconfig
           arch: arm64
           # Android 13 has Clang r450784d, but the GCC 4.9 repos have no android13-release branch.
