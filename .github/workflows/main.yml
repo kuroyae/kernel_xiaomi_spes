@@ -1,0 +1,36 @@
+name: Build spes 4.19 for Android 13
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out kernel and BakaSU
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build and package kernel
+        uses: dabao1955/kernel_build_action@e224c84ffb16f62370aa4144c92ffa5dbfacd02a
+        env:
+          LLVM: '1'
+        with:
+          kernel-url: ./
+          config: vendor/spes-perf_defconfig
+          arch: arm64
+          # Android 13 has Clang r450784d, but the GCC 4.9 repos have no android13-release branch.
+          other-clang-url: https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android13-release/clang-r450784d.tar.gz
+          aosp-gcc: 'true'
+          anykernel3: 'true'
+          anykernel3-url: https://github.com/muralivijay/AnyKernel3
+          extra-make-args: '["LLVM_IAS=1", "LOCALVERSION="]'
