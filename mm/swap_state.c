@@ -158,6 +158,11 @@ void lru_gen_clear_swap_shadows(struct swap_info_struct *si,
 		return;
 
 	xa_lock_irqsave(root, flags);
+	if (nr_entries == 1) {
+		radix_tree_delete(root, offset);
+		xa_unlock_irqrestore(root, flags);
+		return;
+	}
 	radix_tree_for_each_slot(slot, root, &iter, offset) {
 		if (iter.index - offset >= nr_entries)
 			break;

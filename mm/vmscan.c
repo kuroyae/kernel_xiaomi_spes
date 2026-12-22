@@ -3665,7 +3665,7 @@ static int walk_pud_range(p4d_t *p4d, unsigned long start, unsigned long end,
 
 	pud = pud_offset(p4d, start & P4D_MASK);
 restart:
-	for (i = pud_index(start), addr = start; addr != end; i++, addr = next) {
+	for (i = (start >> PUD_SHIFT) & (PTRS_PER_PUD - 1), addr = start; addr != end; i++, addr = next) {
 		pud_t val = READ_ONCE(pud[i]);
 
 		next = pud_addr_end(addr, end);
@@ -4862,6 +4862,7 @@ static int shrink_one(struct lruvec *lruvec, struct scan_control *sc)
 	int seg = lru_gen_memcg_seg(lruvec);
 	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
 	struct pglist_data *pgdat = lruvec_pgdat(lruvec);
+	enum mem_cgroup_protection protection;
 
 	/* see the comment on MEMCG_NR_GENS */
 	if (!lruvec_is_sizable(lruvec, sc))
@@ -4870,10 +4871,11 @@ static int shrink_one(struct lruvec *lruvec, struct scan_control *sc)
 	if (!current_is_kswapd())
 		lru_gen_protection_path(memcg);
 
-	if (mem_cgroup_protected(NULL, memcg) == MEMCG_PROT_MIN)
+	protection = mem_cgroup_protected(NULL, memcg);
+	if (protection == MEMCG_PROT_MIN)
 		return MEMCG_LRU_YOUNG;
 
-	if (mem_cgroup_protected(NULL, memcg) == MEMCG_PROT_LOW) {
+	if (protection == MEMCG_PROT_LOW) {
 		/* see the comment on MEMCG_NR_GENS */
 		if (seg != MEMCG_LRU_TAIL)
 			return MEMCG_LRU_TAIL;

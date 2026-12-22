@@ -3259,7 +3259,7 @@ static void lru_gen_swap_refault(struct page *page, swp_entry_t entry)
 		return;
 
 	item = lru_gen_take_swap_shadow(entry);
-	if (xa_is_value(item))
+	if (radix_tree_exceptional_entry(item))
 		lru_gen_refault(page, item);
 }
 #else
