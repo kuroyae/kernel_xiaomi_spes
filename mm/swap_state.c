@@ -8,6 +8,7 @@
  *  Rewritten to use page cache, (C) 1998 Stephen Tweedie
  */
 #include <linux/mm.h>
+#include <linux/mm_inline.h>
 #include <linux/gfp.h>
 #include <linux/kernel_stat.h>
 #include <linux/swap.h>
@@ -106,6 +107,65 @@ void show_swap_cache_info(void)
 		get_nr_swap_pages() << (PAGE_SHIFT - 10));
 	printk("Total swap = %lukB\n", total_swap_pages << (PAGE_SHIFT - 10));
 }
+
+#ifdef CONFIG_LRU_GEN
+/*
+ * Unlike 6.6, this baseline commits swapin charges in do_swap_page(), after
+ * swapcache insertion and readahead. Keep tokens separate from cached pages
+ * so they can be consumed after charging, without changing memcg accounting.
+ * The swap slot reference held by each caller pins the swap area and token.
+ */
+void lru_gen_store_swap_shadow(swp_entry_t entry, void *shadow,
+			       unsigned int nr_pages)
+{
+	struct radix_tree_root *xa = &swp_swap_info(entry)->lru_gen_shadow;
+	unsigned long flags;
+	unsigned long offset = swp_offset(entry);
+	unsigned int i;
+
+	xa_lock_irqsave(xa, flags);
+	/* Refault feedback is best effort; never recurse into reclaim here. */
+	for (i = 0; i < nr_pages; i++) {
+		radix_tree_delete(xa, offset + i);
+		if (shadow)
+			radix_tree_insert(xa, offset + i, shadow);
+	}
+	xa_unlock_irqrestore(xa, flags);
+}
+
+void *lru_gen_take_swap_shadow(swp_entry_t entry)
+{
+	struct radix_tree_root *xa = &swp_swap_info(entry)->lru_gen_shadow;
+	unsigned long flags;
+	void *shadow;
+
+	xa_lock_irqsave(xa, flags);
+	shadow = radix_tree_delete(xa, swp_offset(entry));
+	xa_unlock_irqrestore(xa, flags);
+
+	return shadow;
+}
+
+void lru_gen_clear_swap_shadows(struct swap_info_struct *si,
+			       unsigned long offset, unsigned int nr_entries)
+{
+	struct radix_tree_root *root = &si->lru_gen_shadow;
+	struct radix_tree_iter iter;
+	void __rcu **slot;
+	unsigned long flags;
+
+	if (!nr_entries)
+		return;
+
+	xa_lock_irqsave(root, flags);
+	radix_tree_for_each_slot(slot, root, &iter, offset) {
+		if (iter.index - offset >= nr_entries)
+			break;
+		radix_tree_iter_delete(root, &iter, slot);
+	}
+	xa_unlock_irqrestore(root, flags);
+}
+#endif
 
 /*
  * __add_to_swap_cache resembles add_to_page_cache_locked on swapper_space,
@@ -382,6 +442,7 @@ struct page *__read_swap_cache_async(swp_entry_t entry, gfp_t gfp_mask,
 	struct page *found_page, *new_page = NULL;
 	struct address_space *swapper_space = swap_address_space(entry);
 	int err;
+
 	*new_page_allocated = false;
 
 	do {
@@ -449,7 +510,8 @@ struct page *__read_swap_cache_async(swp_entry_t entry, gfp_t gfp_mask,
 			/*
 			 * Initiate read into locked page and return.
 			 */
-			SetPageWorkingset(new_page);
+			if (!lru_gen_enabled())
+				SetPageWorkingset(new_page);
 			lru_cache_add_anon(new_page);
 			*new_page_allocated = true;
 			return new_page;
@@ -586,6 +648,10 @@ struct page *swap_cluster_readahead(swp_entry_t entry, gfp_t gfp_mask,
 
 	mask = swapin_nr_pages(offset) - 1;
 	if (!mask)
+		goto skip;
+
+	/* If exiting, don't do swap readahead. */
+	if (current->flags & PF_EXITING)
 		goto skip;
 
 	do_poll = false;
