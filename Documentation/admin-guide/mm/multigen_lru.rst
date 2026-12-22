@@ -60,23 +60,10 @@ E.g.,
 
 Thrashing prevention
 --------------------
-Personal computers are more sensitive to thrashing because it can
-cause janks (lags when rendering UI) and negatively impact user
-experience. The multi-gen LRU offers thrashing prevention to the
-majority of laptop and desktop users who do not have ``oomd``.
-
-Users can write ``N`` to ``min_ttl_ms`` to prevent the working set of
-``N`` milliseconds from getting evicted. The OOM killer is triggered
-if this working set cannot be kept in memory. In other words, this
-option works as an adjustable pressure relief valve, and when open, it
-terminates applications that are hopefully not being used.
-
-Based on the average human detectable lag (~100ms), ``N=1000`` usually
-eliminates intolerable janks due to thrashing. Larger values like
-``N=3000`` make janks less noticeable at the risk of premature OOM
-kills.
-
-The default value ``0`` means disabled.
+The spes Android 13 port keeps ``min_ttl_ms`` at zero to avoid premature
+OOM kills under memory pressure. The sysfs handler validates writes and
+keeps this feature disabled. The ``enabled`` control remains available
+for switching between classic and multi-gen LRU.
 
 Experimental features
 =====================
