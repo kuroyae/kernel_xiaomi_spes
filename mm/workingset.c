@@ -289,7 +289,13 @@ void lru_gen_refault(struct page *page, void *shadow)
 	if (!lruvec || lruvec != mem_cgroup_lruvec(page_pgdat(page), page_memcg(page)))
 		goto unlock;
 
-	mod_lruvec_state(lruvec, WORKINGSET_REFAULT, delta);
+	/*
+	 * 4.19 has a single set of workingset counters and defines them for the
+	 * page cache. lmkd derives file thrashing from them, so keep swapins out.
+	 * The tier feedback below still covers both types.
+	 */
+	if (type == LRU_GEN_FILE)
+		mod_lruvec_state(lruvec, WORKINGSET_REFAULT, delta);
 
 	if (!recent)
 		goto unlock;
@@ -302,7 +308,8 @@ void lru_gen_refault(struct page *page, void *shadow)
 	tier = lru_tier_from_refs(refs);
 
 	atomic_long_add(delta, &lrugen->refaulted[hist][type][tier]);
-	mod_lruvec_state(lruvec, WORKINGSET_ACTIVATE, delta);
+	if (type == LRU_GEN_FILE)
+		mod_lruvec_state(lruvec, WORKINGSET_ACTIVATE, delta);
 
 	/*
 	 * Count the following two cases as stalls:
@@ -313,7 +320,8 @@ void lru_gen_refault(struct page *page, void *shadow)
 	 */
 	if (lru_gen_in_fault() || refs == BIT(LRU_REFS_WIDTH)) {
 		SetPageWorkingset(page);
-		mod_lruvec_state(lruvec, WORKINGSET_RESTORE, delta);
+		if (type == LRU_GEN_FILE)
+			mod_lruvec_state(lruvec, WORKINGSET_RESTORE, delta);
 	}
 unlock:
 	rcu_read_unlock();

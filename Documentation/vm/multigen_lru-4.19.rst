@@ -17,6 +17,9 @@ original 4.19 backport (``f03212b658``), the 6.6 policy update
 (``f2d4c122b1``), LRU accounting guards (``cbbc37cedf``) and the minimum TTL
 policy (``1ebfb1e03f``).
 
+The accounting guards were dropped again once lru_gen_del_page() accounted the
+right generation, so that a new imbalance is reported instead of hidden.
+
 Native interfaces
 -----------------
 
@@ -26,8 +29,10 @@ per-node LRU locks and mmap read locking. PTE tables remain protected by the
 the native cmpxchg API. Memory-tier demotion and proactive scan_control fields
 are outside this baseline. Ordinary swap and debugfs reclaim remain available.
 
-The 4.19 memcg charge/commit order and aggregate workingset statistics are
-retained. The per-node memcg LRU is published and removed with the CSS lifetime,
+The 4.19 memcg charge/commit order is retained. The aggregate workingset
+counters keep their page cache meaning, so swap refaults only feed the tier
+statistics. The active and inactive sizes in memory.stat are derived from the
+generation sizes. The per-node memcg LRU is published and removed with the CSS lifetime,
 including online, offline, release and soft-limit feedback. The classic LRU
 remains selectable with the runtime kill switch or CONFIG_LRU_GEN disabled.
 The existing kswapd retry limit still accounts for reclaim without progress.
