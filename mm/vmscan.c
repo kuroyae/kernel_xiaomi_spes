@@ -3884,12 +3884,16 @@ restart:
 	prev = lru_gen_from_seq(lrugen->max_seq - 1);
 	next = lru_gen_from_seq(lrugen->max_seq + 1);
 
-        for (type = 0; type < ANON_AND_FILE; type++) {
+	for (type = 0; type < ANON_AND_FILE; type++) {
 		for (zone = 0; zone < MAX_NR_ZONES; zone++) {
 			enum lru_list lru = type * LRU_INACTIVE_FILE;
-			long prev_pages = max(READ_ONCE(lrugen->nr_pages[prev][type][zone]), 0L);
-			long next_pages = max(READ_ONCE(lrugen->nr_pages[next][type][zone]), 0L);
-			long delta = prev_pages - next_pages;
+			/*
+			 * nr_pages can be transiently negative until a batched
+			 * walk is flushed. Move the raw values, since clamping
+			 * them here would skew the LRU sizes permanently.
+			 */
+			long delta = lrugen->nr_pages[prev][type][zone] -
+				     lrugen->nr_pages[next][type][zone];
 
 			if (!delta)
 				continue;
