@@ -732,6 +732,46 @@ static void mem_cgroup_charge_statistics(struct mem_cgroup *memcg,
 	__this_cpu_add(memcg->stat_cpu->nr_page_events, nr_pages);
 }
 
+#ifdef CONFIG_LRU_GEN
+/*
+ * lru_zone_size[] only covers the classic lists. Derive the active/inactive
+ * sizes of the multi-gen lists from nr_pages[], which is eventually consistent
+ * and can be transiently negative while a walk is batching updates.
+ */
+static unsigned long lru_gen_nr_lru_pages(struct lruvec *lruvec,
+					  enum lru_list lru)
+{
+	int gen, zone;
+	long size = 0;
+	int type = is_file_lru(lru);
+	struct lru_gen_struct *lrugen = &lruvec->lrugen;
+	unsigned long max_seq = READ_ONCE(lrugen->max_seq);
+
+	if (lru == LRU_UNEVICTABLE)
+		return 0;
+
+	for (gen = 0; gen < MAX_NR_GENS; gen++) {
+		/* see lru_gen_is_active() */
+		bool active = gen == lru_gen_from_seq(max_seq) ||
+			      gen == lru_gen_from_seq(max_seq - 1);
+
+		if (active != !!is_active_lru(lru))
+			continue;
+
+		for (zone = 0; zone < MAX_NR_ZONES; zone++)
+			size += READ_ONCE(lrugen->nr_pages[gen][type][zone]);
+	}
+
+	return max(size, 0L);
+}
+#else
+static unsigned long lru_gen_nr_lru_pages(struct lruvec *lruvec,
+					  enum lru_list lru)
+{
+	return 0;
+}
+#endif
+
 unsigned long mem_cgroup_node_nr_lru_pages(struct mem_cgroup *memcg,
 					   int nid, unsigned int lru_mask)
 {
@@ -745,6 +785,8 @@ unsigned long mem_cgroup_node_nr_lru_pages(struct mem_cgroup *memcg,
 		if (!(BIT(lru) & lru_mask))
 			continue;
 		nr += mem_cgroup_get_lru_size(lruvec, lru);
+		/* either part is empty except while switching LRUs */
+		nr += lru_gen_nr_lru_pages(lruvec, lru);
 	}
 	return nr;
 }
