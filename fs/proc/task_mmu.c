@@ -125,96 +125,54 @@ static void release_task_mempolicy(struct proc_maps_private *priv)
 }
 #endif
 
-struct vma_name_chunk {
-	char data[NAME_MAX];
-	size_t offset, len;
-};
-
-/* Copy while the mapping is stable. No page reference escapes the PTL. */
-static void copy_name_chunk(struct page *page, struct vma_name_chunk *chunk)
-{
-	void *src = kmap_atomic(page);
-
-	memcpy(chunk->data, src + chunk->offset, chunk->len);
-	kunmap_atomic(src);
-}
-
-static int read_name_pmd(pmd_t *pmd, unsigned long addr, unsigned long end,
-			 struct mm_walk *walk)
-{
-	struct vm_area_struct *vma = walk->vma;
-	struct page *page = NULL;
-	spinlock_t *ptl;
-	pte_t *pte;
-
-#ifdef CONFIG_TRANSPARENT_HUGEPAGE
-	ptl = pmd_trans_huge_lock(pmd, vma);
-	if (ptl) {
-		if (pmd_present(*pmd) && !pmd_devmap(*pmd))
-			page = follow_trans_huge_pmd(vma, addr, pmd, 0);
-		if (!IS_ERR_OR_NULL(page))
-			copy_name_chunk(page, walk->private);
-		spin_unlock(ptl);
-		return IS_ERR_OR_NULL(page) ? 0 : 1;
-	}
-#endif
-	if (pmd_trans_unstable(pmd))
-		return 0;
-	pte = pte_offset_map_lock(walk->mm, pmd, addr, &ptl);
-	if (pte_present(*pte)) {
-		page = vm_normal_page(vma, addr, *pte);
-		if (!page && is_zero_pfn(pte_pfn(*pte)))
-			page = ZERO_PAGE(addr);
-		if (page)
-			copy_name_chunk(page, walk->private);
-	}
-	pte_unmap_unlock(pte, ptl);
-	return page ? 1 : 0;
-}
-
 static void seq_print_vma_name(struct seq_file *m, struct vm_area_struct *vma)
 {
-	unsigned long addr = (unsigned long)vma_get_anon_name(vma);
-	struct vma_name_chunk chunk;
-	struct mm_walk walk = {
-		.mm = vma->vm_mm,
-		.pmd_entry = read_name_pmd,
-		.private = &chunk,
-	};
-	size_t remaining = NAME_MAX;
+	const char __user *name = vma_get_anon_name(vma);
+	struct mm_struct *mm = vma->vm_mm;
+
+	unsigned long page_start_vaddr;
+	unsigned long page_offset;
+	unsigned long num_pages;
+	unsigned long max_len = NAME_MAX;
+	int i;
+
+	page_start_vaddr = (unsigned long)name & PAGE_MASK;
+	page_offset = (unsigned long)name - page_start_vaddr;
+	num_pages = DIV_ROUND_UP(page_offset + max_len, PAGE_SIZE);
 
 	seq_puts(m, "[anon:");
-	while (remaining) {
-		unsigned long start = addr & PAGE_MASK;
-		size_t len;
-		int tries;
 
-		chunk.offset = offset_in_page(addr);
-		chunk.len = min_t(size_t, remaining, PAGE_SIZE - chunk.offset);
-		/*
-		 * mmap_sem is already held. Fault for read without FOLL_GET
-		 * or dropping the semaphore. Reclaim can race the walk.
-		 */
-		for (tries = 0; tries < 2; tries++) {
-			if (get_user_pages_remote(current, walk.mm, start, 1,
-						  0, NULL, NULL, NULL) != 1)
-				goto fault;
-			if (walk_page_range(start, start + PAGE_SIZE, &walk) == 1)
-				break;
+	for (i = 0; i < num_pages; i++) {
+		int len;
+		int write_len;
+		const char *kaddr;
+		long pages_pinned;
+		struct page *page;
+
+		pages_pinned = get_user_pages_remote(current, mm,
+				page_start_vaddr, 1, 0, &page, NULL, NULL);
+		if (pages_pinned < 1) {
+			seq_puts(m, "<fault>]");
+			return;
 		}
-		if (tries == 2)
-			goto fault;
-		len = strnlen(chunk.data, chunk.len);
-		seq_write(m, chunk.data, len);
-		if (len < chunk.len)
+
+		kaddr = (const char *)kmap(page);
+		len = min(max_len, PAGE_SIZE - page_offset);
+		write_len = strnlen(kaddr + page_offset, len);
+		seq_write(m, kaddr + page_offset, write_len);
+		kunmap(page);
+		put_page(page);
+
+		/* if strnlen hit a null terminator then we're done */
+		if (write_len != len)
 			break;
-		remaining -= len;
-		addr += len;
+
+		max_len -= len;
+		page_offset = 0;
+		page_start_vaddr += PAGE_SIZE;
 	}
+
 	seq_putc(m, ']');
-	return;
-fault:
-	seq_puts(m, "<fault>]");
 }
 
 static void vma_stop(struct proc_maps_private *priv)
