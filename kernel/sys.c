@@ -262,6 +262,15 @@ out:
 	return error;
 }
 
+/* Android allocates these app IDs in each user's 100000-UID range. */
+static bool priority_app_uid(kuid_t uid)
+{
+	unsigned int id = __kuid_val(uid) % 100000;
+
+	/* Regular apps, SDK sandboxes and isolated processes. */
+	return (id >= 10000 && id < 30000) || id >= 90000;
+}
+
 /*
  * Ugh. To avoid negative return values, "getpriority()" will
  * not return the normal nice-value, but a negated value that
@@ -311,6 +320,8 @@ SYSCALL_DEFINE2(getpriority, int, which, int, who)
 		if (!who)
 			uid = cred->uid;
 		else if (!uid_eq(uid, cred->uid)) {
+			if (priority_app_uid(cred->uid) && priority_app_uid(uid))
+				goto out_unlock;
 			user = find_user(uid);
 			if (!user)
 				goto out_unlock;	/* No processes for this user */
