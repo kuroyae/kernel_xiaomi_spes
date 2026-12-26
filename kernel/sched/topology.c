@@ -2135,9 +2135,21 @@ int sched_init_domains(const struct cpumask *cpu_map)
 static void detach_destroy_domains(const struct cpumask *cpu_map)
 {
 	unsigned int cpu = cpumask_any(cpu_map);
+	struct sched_domain *sd;
+	bool has_asym;
 	int i;
 
-	if (rcu_access_pointer(per_cpu(sd_asym_cpucapacity, cpu)))
+	/*
+	 * update_top_cache_domain() also points sd_asym_cpucapacity at domains
+	 * without asymmetric capacities. build_sched_domains() did not count
+	 * those, so look at the flag and not only at the pointer.
+	 */
+	rcu_read_lock();
+	sd = rcu_dereference(per_cpu(sd_asym_cpucapacity, cpu));
+	has_asym = sd && (sd->flags & SD_ASYM_CPUCAPACITY);
+	rcu_read_unlock();
+
+	if (has_asym)
 		static_branch_dec_cpuslocked(&sched_asym_cpucapacity);
 
 	rcu_read_lock();
