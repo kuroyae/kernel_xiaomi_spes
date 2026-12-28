@@ -21,6 +21,26 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # The pinned action hardcodes "all" before extra-make-args.
+      - name: Select Image.gz and dtbo.img for the spes build
+        run: |
+          mkdir -p "$RUNNER_TEMP/spes-bin"
+          cat > "$RUNNER_TEMP/spes-bin/make" <<'EOF'
+          #!/usr/bin/env bash
+          set -eu
+          args=()
+          for arg in "$@"; do
+            if [[ "$arg" == all && " $* " == *" vendor/spes-perf_defconfig "* ]]; then
+              args+=(Image.gz dtbo.img)
+            else
+              args+=("$arg")
+            fi
+          done
+          exec /usr/bin/make "${args[@]}"
+          EOF
+          chmod +x "$RUNNER_TEMP/spes-bin/make"
+          echo "$RUNNER_TEMP/spes-bin" >> "$GITHUB_PATH"
+
       - name: Build and package kernel
         uses: dabao1955/kernel_build_action@e224c84ffb16f62370aa4144c92ffa5dbfacd02a
         env:
@@ -34,5 +54,5 @@ jobs:
           other-clang-url: https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android13-release/clang-r450784d.tar.gz
           aosp-gcc: 'true'
           anykernel3: 'true'
-          anykernel3-url: https://github.com/muralivijay/AnyKernel3
+          anykernel3-url: https://github.com/kuroyae/AnyKernel3
           extra-make-args: '["LLVM_IAS=1", "LOCALVERSION="]'
