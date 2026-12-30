@@ -56,3 +56,21 @@ jobs:
           anykernel3: 'true'
           anykernel3-url: https://github.com/kuroyae/AnyKernel3
           extra-make-args: '["LLVM_IAS=1", "LOCALVERSION="]'
+
+      # The build action uploads only top-level files, skipping the installer.
+      - name: Verify AnyKernel3 installer and kernel
+        working-directory: build
+        run: |
+          for file in META-INF/com/google/android/{update-binary,updater-script} \
+                      tools/{ak3-core.sh,busybox,magiskboot} anykernel.sh Image.gz dtbo.img; do
+            test -s "$file" || { echo "::error::Missing or empty $file"; exit 1; }
+          done
+          gzip -t Image.gz
+
+      - name: Replace incomplete artifact with the full AnyKernel3 tree
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Anykernel3-flasher
+          path: build/
+          overwrite: true
+          if-no-files-found: error
