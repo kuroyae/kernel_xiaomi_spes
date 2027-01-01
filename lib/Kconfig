@@ -272,6 +272,13 @@ config LZ4HC_COMPRESS
 config LZ4_DECOMPRESS
 	tristate
 
+config LZ4_DECOMPRESS_NEON
+	bool "ARM64 NEON acceleration for page-sized LZ4 decompression"
+	depends on LZ4_DECOMPRESS=y && ARM64 && KERNEL_MODE_NEON && !CPU_BIG_ENDIAN
+	help
+	  Accelerate full-page LZ4 reads such as zram swap-ins. Use the C
+	  decoder for the tail and when SIMD is unavailable.
+
 config ZSTD_COMPRESS
 	select XXHASH
 	tristate
