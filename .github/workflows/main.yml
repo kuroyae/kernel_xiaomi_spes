@@ -1,5 +1,5 @@
 # A simple action usage
-name: Build Kernel spes 4.19 BPF
+name: Build BakaSU Kernel spes 4.19 BPF
 on:
   workflow_dispatch:
   push:
@@ -15,19 +15,18 @@ jobs:
       contents: read
 
     steps:
-      - name: Build Kernel spes 4.19 BPF
+      - name: Build BakaSU Kernel spes 4.19 BPF
         uses: dabao1955/kernel_build_action@main
         with:
-          kernel-url: https://github.com/kuroyam1/kernel_xiaomi_spes/
+          kernel-url: https://github.com/kuroyae/kernel_xiaomi_spes/
           kernel-dir: msm-4.19
           kernel-branch: 17
           config: vendor/spes-perf_defconfig
           arch: arm64
           aosp-gcc: true
           aosp-clang: true
-          ksu-other: false
-          ksu-url: https://github.com/backslashxx/KernelSU
+          ksu: false
           aosp-clang-version: r596125
           anykernel3: true
           anykernel3-url: https://github.com/muralivijay/AnyKernel3
-          extra-cmd: LLVM=1 LLVM_IAS=1
+          extra-make-args: '["LLVM=1","LLVM_IAS=1"]'

@@ -6047,29 +6047,6 @@ void mem_cgroup_calculate_protection(struct mem_cgroup *root,
 
 }
 
-enum mem_cgroup_protection mem_cgroup_protected(struct mem_cgroup *root,
-						struct mem_cgroup *memcg)
-{
-	unsigned long usage;
-
-	if (mem_cgroup_disabled())
-		return MEMCG_PROT_NONE;
-	if (!root)
-		root = root_mem_cgroup;
-	if (memcg == root || !parent_mem_cgroup(memcg))
-		return MEMCG_PROT_NONE;
-	usage = page_counter_read(&memcg->memory);
-	if (!usage)
-		return MEMCG_PROT_NONE;
-
-	mem_cgroup_calculate_protection(root, memcg);
-	if (usage <= READ_ONCE(memcg->memory.emin))
-		return MEMCG_PROT_MIN;
-	if (usage <= READ_ONCE(memcg->memory.elow))
-		return MEMCG_PROT_LOW;
-	return MEMCG_PROT_NONE;
-}
-
 #ifdef CONFIG_LRU_GEN
 /* Calculate parents before children for an isolated reclaim query. */
 void mem_cgroup_protection_path(struct mem_cgroup *root,
@@ -6099,6 +6076,29 @@ void mem_cgroup_protection_path(struct mem_cgroup *root,
 	rcu_read_unlock();
 }
 #endif
+
+enum mem_cgroup_protection mem_cgroup_protected(struct mem_cgroup *root,
+						struct mem_cgroup *memcg)
+{
+	unsigned long usage;
+
+	if (mem_cgroup_disabled())
+		return MEMCG_PROT_NONE;
+	if (!root)
+		root = root_mem_cgroup;
+	if (memcg == root || !parent_mem_cgroup(memcg))
+		return MEMCG_PROT_NONE;
+	usage = page_counter_read(&memcg->memory);
+	if (!usage)
+		return MEMCG_PROT_NONE;
+
+	mem_cgroup_calculate_protection(root, memcg);
+	if (usage <= READ_ONCE(memcg->memory.emin))
+		return MEMCG_PROT_MIN;
+	if (usage <= READ_ONCE(memcg->memory.elow))
+		return MEMCG_PROT_LOW;
+	return MEMCG_PROT_NONE;
+}
 
 /**
  * mem_cgroup_try_charge - try charging a page
